@@ -21,6 +21,7 @@ NULL
 #'
 #' @export
 glog <- function(n = 10L) {
+  .check_whole(n, "n", 1L)
   if ( is_git() ) {
     out <- git("log --oneline --graph --decorate -n", n)$stdout
     if ( not_interactive() ) {
@@ -52,8 +53,14 @@ gcc <- function(...) {
 #'
 #' @export
 gcmsg <- function(msg = "wip") {
-  quote <- ifelse(.Platform$OS.type == "windows", "\"", "'")
-  git("commit --no-verify -m", encodeString(msg, quote = quote))
+  stopifnot(
+    "`msg` must be a single string." =
+      is.character(msg) && length(msg) == 1L && !is.na(msg) && nzchar(msg)
+  )
+  # `shQuote()`, not `encodeString()`: this escaped an apostrophe as `\'`
+  #   which ends a single-quoted shell string ("Don't" is a syntax error), and
+  #   turned a newline into the 2 characters `\n` in the message
+  git("commit --no-verify -m", .shq(msg))
 }
 
 #' @describeIn zsh `git checkout`.
@@ -67,8 +74,8 @@ gco <- function(branch = NULL) {
 #'
 #' @export
 gcb <- function(branch = NULL) {
-  stopifnot(!is.null(branch))
-  git("checkout -b", branch)
+  .check_branch(branch)
+  git("checkout -b", .shq(branch))
 }
 
 #' @describeIn zsh `git pull --rebase`.
@@ -91,12 +98,20 @@ gp <- function(...) {
   invisible()
 }
 
-#' @describeIn zsh `git push -u origin`.
+#' @describeIn zsh `git push -u origin <current branch>`.
 #'
 #' @export
 gpu <- function() {
   if ( is_git() ) {
-    git("push -u origin")
+    # with no branch, `git push -u origin` is "The current branch has no
+    #   upstream branch" unless `push.autoSetupRemote` (or
+    #   `push.default = current`) is in the user's git configuration
+    br <- gitr_current_br()
+    if ( is.null(br) ) {
+      stop("There is no current branch (a detached HEAD) to push.",
+           call. = FALSE)
+    }
+    git("push -u origin", .shq(br))
   }
   invisible()
 }
@@ -116,6 +131,7 @@ gpd <- function() {
 #'
 #' @export
 gst <- function() {
+  out <- NULL   # not a repository: `out` was not found by `invisible(out)`
   if ( is_git() ) {
     out <- git("status")$stdout
     cat(out, sep = "\n")
@@ -127,6 +143,7 @@ gst <- function() {
 #'
 #' @export
 gss <- function() {
+  out <- NULL
   if ( is_git() ) {
     out <- git("status -s")$stdout
     if ( not_interactive() ) {
@@ -163,8 +180,8 @@ gba <- function() {
 #' @export
 gbd <- function(branch = NULL, force = FALSE) {
   if ( is_git() ) {
-    stopifnot(!is.null(branch))
-    git("branch", ifelse(force, "-D", "-d"), branch)
+    .check_branch(branch, many = TRUE)
+    git("branch", ifelse(force, "-D", "-d"), .shq(branch))
   }
   invisible()
 }
@@ -174,7 +191,7 @@ gbd <- function(branch = NULL, force = FALSE) {
 #' @export
 gbmm <- function(branch = gitr_default_br()) {
   if ( is_git() ) {
-    out <- git("branch --merged", branch)
+    out <- git("branch --merged", .shq(branch))
     if ( not_interactive() ) {
       cat(out$stdout, sep = "\n")
     } else {
@@ -189,7 +206,7 @@ gbmm <- function(branch = gitr_default_br()) {
 #' @export
 gbnm <- function(branch = gitr_default_br()) {
   if ( is_git() ) {
-    out <- git("branch --no-merged", branch)
+    out <- git("branch --no-merged", .shq(branch))
     if ( not_interactive() ) {
       cat(out$stdout, sep = "\n")
     } else {
@@ -204,8 +221,8 @@ gbnm <- function(branch = gitr_default_br()) {
 #' @export
 gbm <- function(branch = NULL) {
   if ( is_git() ) {
-    stopifnot(!is.null(branch))
-    git("branch -m", branch)
+    .check_branch(branch)
+    git("branch -m", .shq(branch))
   }
   invisible()
 }
@@ -272,8 +289,9 @@ gstl <- function() {
 #'
 #' @export
 gstaa <- function(n = 0L) {
+  .check_whole(n, "n", 0L)
   if ( is_git() ) {
-    invisible(git("stash apply", paste0("stash@{", n, "}")))
+    invisible(git("stash apply", .shq(paste0("stash@{", n, "}"))))
   } else {
     invisible()
   }
@@ -284,8 +302,9 @@ gstaa <- function(n = 0L) {
 #'
 #' @export
 gstd <- function(n = 0L) {
+  .check_whole(n, "n", 0L)
   if ( is_git() ) {
-    invisible(git("stash drop", paste0("stash@{", n, "}")))
+    invisible(git("stash drop", .shq(paste0("stash@{", n, "}"))))
   } else {
     invisible()
   }
@@ -311,12 +330,14 @@ gsts <- function(text = FALSE) {
   if ( is_git() ) {
     if ( text ) {
       out <- git("stash show --text")$stdout
-      tmp <- gsub("(^\\+.*$)", "\033[32m\\1\033[0m", out)
-      tmp <- gsub("(^\\-.*$)", "\033[31m\\1\033[0m", tmp)
+      tmp <- .color_diff(out)
     } else {
       out <- git("stash show")$stdout
-      tmp <- gsub("(\\+)", "\033[32m\\1\033[0m", out)
-      tmp <- gsub("(\\-)", "\033[31m\\1\033[0m", tmp)
+      tmp <- out
+      if ( !not_interactive() ) {
+        tmp <- gsub("(\\+)", "\033[32m\\1\033[0m", tmp)
+        tmp <- gsub("(\\-)", "\033[31m\\1\033[0m", tmp)
+      }
     }
     cat(tmp, sep = "\n")
     invisible(out)
@@ -346,7 +367,9 @@ gstp <- gpop
 #' @export
 gtn <- function() {
   if ( is_git() ) {
-    out <- rev(git("tag -n")$stdout)
+    # newest first by *version*; `rev()` of the alphabetical order put
+    #   v0.9.0 before v0.10.0
+    out <- git("tag -n --sort=-v:refname")$stdout
     if ( not_interactive() ) {
       cat(out, sep = "\n")
     } else {
@@ -423,16 +446,17 @@ gclean <- function(dry_run = TRUE) {
 #'
 #' @export
 gdf <- function(file = NULL, staged = FALSE) {
-  stopifnot(!is.null(file))
+  stopifnot(
+    "`file` must be a character vector of paths." =
+      is.character(file) && length(file) > 0L && !anyNA(file) && all(nzchar(file))
+  )
   if ( is_git() ) {
     if ( staged ) {
-      out <- git("diff --cached", file)$stdout
+      out <- git("diff --cached --", .shq(file))$stdout
     } else {
-      out <- git("diff", file)$stdout
+      out <- git("diff --", .shq(file))$stdout
     }
-    tmp <- gsub("(^\\+.*$)", "\033[32m\\1\033[0m", out)
-    tmp <- gsub("(^\\-.*$)", "\033[31m\\1\033[0m", tmp)
-    cat(tmp, sep = "\n")
+    cat(.color_diff(out), sep = "\n")
     invisible(out)
   } else {
     invisible()
@@ -473,13 +497,21 @@ gnuke <- function() {
 #'
 #' @export
 gcf <- function(global = FALSE) {
-  if ( !global && is_git() ) {
+  if ( global ) {
+    out <- git("config --list --global")
+  } else if ( is_git() ) {
     out <- git("config --list --local")
   } else {
-    out <- git("config --list --global")
+    # not a repository: do not show the *global* configuration instead
+    return(invisible())
   }
-  gsub("(^.*)=(.*$)", "\033[31m\\1\033[0m = \033[36m\\2\033[0m", out$stdout) |>
-    cat(sep = "\n")
+  if ( not_interactive() ) {
+    cat(out$stdout, sep = "\n")
+  } else {
+    gsub("(^.*)=(.*$)", "\033[31m\\1\033[0m = \033[36m\\2\033[0m",
+         out$stdout) |>
+      cat(sep = "\n")
+  }
   invisible()
 }
 
@@ -544,7 +576,7 @@ grbs <- function() {
 #' @export
 grbm <- function() {
   if ( is_git() ) {
-    invisible(git("rebase", gitr_default_br()))
+    invisible(git("rebase", .shq(gitr_default_br())))
   } else {
     invisible()
   }

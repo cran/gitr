@@ -1,6 +1,6 @@
 Package: gitr
 Title: A Lightweight API for 'Git'
-Version: 0.1.0
+Version: 0.2.1
 Authors@R: c(
     person(given = "Stu",
            family = "Field",
@@ -9,7 +9,7 @@ Authors@R: c(
            comment = c(ORCID = "0000-0002-1024-5859"))
     )
 Description: A light-weight, dependency-free, application programming interface
-    (API) to access system-level 'Git' <https://git-scm.com/downloads> commands
+    (API) to access system-level 'Git' <https://git-scm.com/> commands
     from within 'R'. Contains wrappers and defaults for common data science
     workflows as well as 'Zsh' <https://github.com/ohmyzsh/ohmyzsh> plugin aliases.
     A generalized API syntax is also available.
@@ -17,22 +17,23 @@ License: MIT + file LICENSE
 URL: https://stufield.github.io/gitr/
 BugReports: https://github.com/stufield/gitr/issues
 Depends: R (>= 4.1.0)
-Suggests: knitr, rmarkdown, spelling, testthat (>= 3.0.0), withr
+Suggests: knitr, lintr, rmarkdown, spelling, testthat (>= 3.0.0), withr
 VignetteBuilder: knitr
 Encoding: UTF-8
 LazyLoad: true
 Copyright: Stu Field 2025
 Config/testthat/edition: 3
 Config/Needs/website: tidyverse/tidytemplate
-RoxygenNote: 7.3.1
+RoxygenNote: 7.3.3
 Language: en-US
 Collate: 'gitr-params.R' 'gitr-package.R' 'gitr.R' 'gitr-branch.R'
         'gitr-checkout.R' 'gitr-commit.R' 'gitr-lint-commit.R'
         'gitr-pr.R' 'gitr-sitrep.R' 'gitr-tag.R' 'gitr-trim-sha.R'
         'gitr-utils.R' 'zsh.R'
 NeedsCompilation: no
-Packaged: 2025-04-20 18:00:08 UTC; jack
-Author: Stu Field [aut, cre, cph] (<https://orcid.org/0000-0002-1024-5859>)
+Packaged: 2026-12-19 01:54:47 UTC; sfield
+Author: Stu Field [aut, cre, cph] (ORCID:
+    <https://orcid.org/0000-0002-1024-5859>)
 Maintainer: Stu Field <stu.g.field@gmail.com>
 Repository: CRAN
-Date/Publication: 2025-04-21 07:00:02 UTC
+Date/Publication: 2026-12-19 08:40:02 UTC

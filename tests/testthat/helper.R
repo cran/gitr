@@ -13,8 +13,23 @@ local_create_worktree <- function(dir    = tempfile("gitr-"),
   # create new directory
   dir.create(dir)
 
+  # a CI checkout of a pull request is shallow and detached: it has none of
+  #   `main`, `trunk` or `master`, locally or in `origin`, and
+  #   `gitr_default_br()` and `gitr_pr_sha()` need one. Create `main` and
+  #   `origin/main` at `HEAD` for the test, only where there is none
+  has_ref <- function(ref) git("show-ref -q --verify", ref)$status == 0L
+  defaults <- c("main", "trunk", "master")
+  if ( !any(vapply(paste0("refs/heads/", defaults), has_ref, NA)) ) {
+    git("update-ref refs/heads/main HEAD")
+    withr::defer(git("update-ref -d refs/heads/main"), envir = env)
+  }
+  if ( !any(vapply(paste0("refs/remotes/origin/", defaults), has_ref, NA)) ) {
+    git("update-ref refs/remotes/origin/main HEAD")
+    withr::defer(git("update-ref -d refs/remotes/origin/main"), envir = env)
+  }
+
   # initialize testing git worktree repo
-  git("worktree add --track -B", branch, dir)
+  git("worktree add -B", branch, dir)
 
   # rm local branch (last)
   # local branch created automatically as worktree added
@@ -30,8 +45,8 @@ local_create_worktree <- function(dir    = tempfile("gitr-"),
   # temp change commit authorship for worktree during fixture
   user  <- "Gandalf White"
   email <- "whitewizard@middleearth.com"
-  git("config --local user.name", encodeString(user, quote = quote))
-  git("config --local user.email", encodeString(email, quote = quote))
+  git("config --local user.name", encodeString(user, quote = sh_quote))
+  git("config --local user.email", encodeString(email, quote = sh_quote))
 
   # return to original (global) authorship
   # warning! this removes any local user configs
@@ -57,4 +72,48 @@ clean_commit_sha <- function(x, fake_sha = "abc1234") {
 
 # this is for command line quoting
 # around encoded strings; see encodeString()
-quote <- ifelse(.Platform$OS.type == "windows", "\"", "'")
+sh_quote <- ifelse(.Platform$OS.type == "windows", "\"", "'")
+
+
+# A fresh, throw-away repository with 1 commit on branch `branch`, as the
+# working directory for the test. Unlike `local_create_worktree()` it does not
+# need to run inside a repository, nor does it touch the one it runs in.
+local_temp_repo <- function(branch = "main", env = parent.frame()) {
+  skip_if(identical(unname(Sys.which("git")), ""), "git is not installed")
+  dir <- withr::local_tempdir("gitr-repo-", .local_envir = env)
+  withr::local_dir(dir, .local_envir = env)
+  withr::local_options(list(gitr_echo_cmd = FALSE), .local_envir = env)
+  git("init -q")
+  git("symbolic-ref HEAD", paste0("refs/heads/", branch))  # any git version
+  git("config user.name", .shq("Gandalf White"))
+  git("config user.email whitewizard@middleearth.com")
+  git("config commit.gpgsign false")      # not the user's global config
+  git("config core.autocrlf false")
+  writeLines("a", "a.txt")
+  git("add a.txt")
+  git("commit -q --no-verify -m", .shq("First commit"))
+  invisible(dir)
+}
+
+# run `expr`, silently (the commands print to the console)
+quietly <- function(expr) {
+  utils::capture.output(res <- suppressMessages(withVisible(expr)))
+  if ( res$visible ) res$value else invisible(res$value)
+}
+
+
+# A bare repository as the remote `origin` of the repository of the test.
+# A bare repository has `HEAD` -> `master` unless `init.defaultBranch` is
+# set, and it is not on a CI runner: a clone of it then has no branch checked
+# out, and a push of `main` leaves the remote with no default. `push`: push
+# `main` too.
+local_bare_remote <- function(push = TRUE, env = parent.frame()) {
+  remote <- withr::local_tempdir("gitr-remote-", .local_envir = env)
+  git("init -q --bare", .shq(remote))
+  git("-C", .shq(remote), "symbolic-ref HEAD refs/heads/main")
+  git("remote add origin", .shq(remote))
+  if ( push ) {
+    git("push -q origin main")
+  }
+  invisible(remote)
+}
